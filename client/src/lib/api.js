@@ -61,3 +61,27 @@ export function postAuthGoogle(credential) {
 export function getRemoteHistory(email) {
   return request(`/api/history/${email}`)
 }
+
+export function getSchedules(email) {
+  return request(`/api/schedules/${email}`)
+}
+
+export function postSchedule(payload) {
+  return request('/api/schedules', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function patchSchedule(id, payload) {
+  return request(`/api/schedules/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteSchedule(id) {
+  return request(`/api/schedules/${id}`, { method: 'DELETE' })
+}

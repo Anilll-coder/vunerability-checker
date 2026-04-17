@@ -6,6 +6,7 @@ import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import GraphView from './pages/GraphView'
 import KillChain from './pages/KillChain'
+import Schedules from './pages/Schedules'
 import { AuthProvider } from './lib/AuthContext'
 
 export default function App() {
@@ -21,6 +22,7 @@ export default function App() {
             <Route path="/dashboard/:scanId" element={<Dashboard />} />
             <Route path="/graph/:scanId" element={<GraphView />} />
             <Route path="/killchain/:scanId" element={<KillChain />} />
+            <Route path="/schedules" element={<Schedules />} />
           </Routes>
         </div>
       </BrowserRouter>

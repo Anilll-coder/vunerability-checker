@@ -1,4 +1,4 @@
-import { Shield, LogOut, User } from 'lucide-react'
+import { Shield, LogOut, User, CalendarClock } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/AuthContext'
 
@@ -12,7 +12,7 @@ export default function Navbar() {
   }
 
   return (
-    <header className="border-b border-[#21262d] bg-[#0d1117] px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-40">
+    <header className="border-b border-[#21262d] bg-[#0d1117]/80 backdrop-blur-md px-6 py-4 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-40">
       <div className="flex items-center gap-3">
         <button
           onClick={() => navigate('/')}
@@ -29,6 +29,14 @@ export default function Navbar() {
       <div className="flex items-center gap-3">
         {user ? (
           <div className="flex items-center gap-4">
+            <button
+              onClick={() => navigate('/schedules')}
+              className="flex items-center gap-2 px-3 py-1.5 text-[#8b949e] hover:text-[#a371f7] transition-colors text-sm font-medium"
+              title="Scheduled Scans"
+            >
+              <CalendarClock className="w-4 h-4" />
+              <span className="hidden md:inline">Schedules</span>
+            </button>
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#161b22] border border-[#30363d]">
               {user.avatar ? (
                 <img src={user.avatar} alt="" className="w-6 h-6 rounded-full border border-[#30363d]" />

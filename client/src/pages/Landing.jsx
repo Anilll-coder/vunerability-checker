@@ -1,8 +1,10 @@
 import { useNavigate } from 'react-router-dom'
 import { Shield, Sparkles, Zap, ShieldAlert, Cpu } from 'lucide-react'
+import { useAuth } from '../lib/AuthContext'
 
 export default function Landing() {
   const navigate = useNavigate()
+  const { user } = useAuth()
 
   return (
     <div className="flex flex-col min-h-[calc(100vh-49px)] items-center justify-center bg-[#0d1117] px-4 py-20 relative overflow-hidden">
@@ -30,17 +32,19 @@ export default function Landing() {
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 fade-in" style={{ animationDelay: '0.1s' }}>
             <button
-              onClick={() => navigate('/login')}
+              onClick={() => navigate(user ? '/home' : '/login')}
               className="w-full sm:w-auto inline-flex items-center justify-center rounded-full bg-[#238636] hover:bg-[#2ea043] px-10 py-4 text-sm font-bold text-white transition-all hover:scale-105 shadow-xl shadow-[#238636]/20 active:scale-95"
             >
-              Sign In to Console
+              {user ? 'Go to Console' : 'Sign In to Console'}
             </button>
-            <button
-              onClick={() => navigate('/home')}
-              className="w-full sm:w-auto inline-flex items-center justify-center rounded-full border border-[#30363d] bg-transparent hover:bg-[#161b22] px-10 py-4 text-sm font-bold text-[#8b949e] transition-all hover:text-white hover:border-[#58a6ff] active:scale-95"
-            >
-              Scan Domain as Guest
-            </button>
+            {!user && (
+              <button
+                onClick={() => navigate('/home')}
+                className="w-full sm:w-auto inline-flex items-center justify-center rounded-full border border-[#30363d] bg-transparent hover:bg-[#161b22] px-10 py-4 text-sm font-bold text-[#8b949e] transition-all hover:text-white hover:border-[#58a6ff] active:scale-95"
+              >
+                Scan Domain as Guest
+              </button>
+            )}
           </div>
 
           <div className="grid gap-6 sm:grid-cols-3 mt-16 max-w-5xl mx-auto fade-in" style={{ animationDelay: '0.2s' }}>

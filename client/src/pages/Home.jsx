@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Search, Zap, Clock, ChevronRight, Activity, ShieldCheck, Cpu } from 'lucide-react'
+import { Search, Zap, Clock, ChevronRight, Activity, ShieldCheck, Cpu, CalendarClock, CheckCircle2 } from 'lucide-react'
 import { MOCK_SCAN } from '../lib/mockData'
 import { getHistory } from '../lib/history'
-import { getRemoteHistory, postScan, getResults } from '../lib/api'
+import { getRemoteHistory, postScan, postSchedule } from '../lib/api'
 import { useAuth } from '../lib/AuthContext'
 import RiskBadge from '../components/RiskBadge'
 
@@ -11,8 +11,12 @@ export default function Home() {
   const [domain, setDomain] = useState('')
   const [loading, setLoading] = useState(false)
   const [statusMsg, setStatusMsg] = useState('')
+  const [scanPct, setScanPct] = useState(0)
+  const [scanStep, setScanStep] = useState(0)
   const [error, setError] = useState('')
   const [history, setHistory] = useState([])
+  const [scheduledDomains, setScheduledDomains] = useState(new Set())
+  const [scheduleToast, setScheduleToast] = useState('')
   const { user } = useAuth()
   const navigate = useNavigate()
 
@@ -38,37 +42,42 @@ export default function Home() {
     if (!d) return
     setLoading(true)
     setError('')
-    setStatusMsg('Initiating scan...')
+    setStatusMsg('Initiating scan…')
+    setScanPct(5)
+    setScanStep(0)
 
     try {
       const { scanId } = await postScan(d, user?.email)
 
-      const statuses = ['Querying crt.sh sources...', 'Resolving DNS records...', 'Auditing breach databases...', 'Running risk assessment...']
-      let si = 0
-      setStatusMsg(statuses[0])
+      // Use SSE for real-time progress
+      const evtSource = new EventSource(`/api/scan/events/${scanId}`)
 
-      const interval = setInterval(async () => {
-        try {
-          const data = await getResults(scanId)
-          if (data.status === 'running') {
-            si = Math.min(si + 1, statuses.length - 1)
-            setStatusMsg(statuses[si])
-          }
-          if (data.status === 'complete') {
-            clearInterval(interval)
-            navigate(`/dashboard/${scanId}`, { state: { scanData: data } })
-          }
-          if (data.status === 'error') {
-            clearInterval(interval)
-            setLoading(false)
-            setError(data.error ?? 'Scan failed — please verify the domain and try again.')
-          }
-        } catch {
-          clearInterval(interval)
-          setLoading(false)
-          setError('Connectivity lost. Please check your internet or wait for the server.')
-        }
-      }, 2000)
+      evtSource.addEventListener('progress', (e) => {
+        const { step, message, pct } = JSON.parse(e.data)
+        setStatusMsg(message)
+        setScanPct(pct)
+        setScanStep(step)
+      })
+
+      evtSource.addEventListener('complete', () => {
+        evtSource.close()
+        // Navigate immediately — Dashboard will fetch results
+        navigate(`/dashboard/${scanId}`)
+      })
+
+      evtSource.addEventListener('error', (e) => {
+        evtSource.close()
+        let msg = 'Scan failed — please verify the domain and try again.'
+        try { msg = JSON.parse(e.data).error ?? msg } catch { }
+        setLoading(false)
+        setError(msg)
+      })
+
+      evtSource.onerror = () => {
+        evtSource.close()
+        setLoading(false)
+        setError('Connection lost. Please check your network or try again.')
+      }
     } catch (err) {
       setLoading(false)
       setError(err.message)
@@ -77,6 +86,18 @@ export default function Home() {
 
   const loadDemo = () => {
     navigate('/dashboard/demo', { state: { scanData: MOCK_SCAN } })
+  }
+
+  const scheduleRescan = async (domain) => {
+    if (!user?.email) return
+    try {
+      await postSchedule({ userEmail: user.email, domain, frequency: 'weekly' })
+      setScheduledDomains(prev => new Set([...prev, domain]))
+      setScheduleToast(`Weekly scan scheduled for ${domain}`)
+      setTimeout(() => setScheduleToast(''), 3000)
+    } catch (err) {
+      console.error('Failed to schedule:', err)
+    }
   }
 
   return (
@@ -177,17 +198,40 @@ export default function Home() {
                 </button>
 
                 {loading && (
-                  <div className="flex flex-col items-center gap-2 py-2">
-                    <div className="w-full bg-[#161b22] h-1 rounded-full overflow-hidden">
-                      <div className="bg-[#58a6ff] h-full animate-[progress_2s_ease-in-out_infinite]" style={{ width: '40%' }} />
+                  <div className="space-y-3 py-2">
+                    {/* Step indicators */}
+                    <div className="flex items-center justify-between mb-1">
+                      {['crt.sh', 'DNS', 'Shodan', 'Breach', 'Done'].map((label, i) => (
+                        <div key={label} className="flex flex-col items-center gap-1">
+                          <div
+                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center text-[8px] font-bold transition-all ${
+                              i + 1 < scanStep ? 'bg-[#58a6ff] border-[#58a6ff] text-white' :
+                              i + 1 === scanStep ? 'bg-transparent border-[#58a6ff] text-[#58a6ff] animate-pulse' :
+                              'bg-transparent border-[#30363d] text-[#484f58]'
+                            }`}
+                          >
+                            {i + 1 < scanStep ? '✓' : i + 1}
+                          </div>
+                          <span className={`text-[8px] font-bold uppercase tracking-widest ${
+                            i + 1 <= scanStep ? 'text-[#58a6ff]' : 'text-[#484f58]'
+                          }`}>{label}</span>
+                        </div>
+                      ))}
                     </div>
-                    <p className="text-xs font-medium text-[#8b949e] animate-pulse">{statusMsg}</p>
+                    {/* Progress bar */}
+                    <div className="w-full bg-[#161b22] h-1.5 rounded-full overflow-hidden">
+                      <div
+                        className="bg-gradient-to-r from-[#58a6ff] to-[#a371f7] h-full rounded-full transition-all duration-700 ease-out"
+                        style={{ width: `${scanPct}%` }}
+                      />
+                    </div>
+                    <p className="text-xs font-medium text-[#8b949e] text-center animate-pulse">{statusMsg}</p>
                   </div>
                 )}
 
                 {error && !loading && (
                   <div className="rounded-2xl border border-[#f85149]/30 bg-[#3d1a1a]/40 px-4 py-3 text-xs text-[#f85149] flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span className="shrink-0">⚠</span>
                     {error}
                   </div>
                 )}
@@ -195,6 +239,14 @@ export default function Home() {
             </div>
           </section>
         </div>
+
+        {/* Schedule Toast */}
+        {scheduleToast && (
+          <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-5 py-3 bg-[#161b22] border border-[#3fb950]/40 text-[#3fb950] rounded-full shadow-2xl text-xs font-bold uppercase tracking-widest animate-fade-in">
+            <CheckCircle2 className="w-4 h-4" />
+            {scheduleToast}
+          </div>
+        )}
 
         {history.length > 0 && !loading && (
           <div className="mt-20 fade-in" style={{ animationDelay: '0.24s' }}>
@@ -205,21 +257,32 @@ export default function Home() {
               </div>
               <div className="h-px flex-1 mx-6 bg-[#21262d]" />
             </div>
-            
+
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {history.map(entry => (
-                <button
+                <div
                   key={entry.scanId}
-                  onClick={() => navigate(`/dashboard/${entry.scanId}`)}
-                  className="group rounded-[1.5rem] border border-[#21262d] bg-[#161b22]/30 p-5 text-left transition-all hover:border-[#58a6ff]/50 hover:bg-[#161b22] hover:shadow-xl hover:shadow-blue-500/5"
+                  className="group rounded-[1.5rem] border border-[#21262d] bg-[#161b22]/30 p-5 transition-all hover:border-[#30363d] hover:bg-[#161b22] hover:shadow-xl hover:shadow-blue-500/5"
                 >
-                  <div className="flex items-start justify-between mb-4">
-                    <p className="text-sm font-bold font-mono text-[#e6edf3] tracking-tight">{entry.domain}</p>
-                    <ChevronRight className="h-4 w-4 text-[#484f58] transition-all group-hover:text-white group-hover:translate-x-1" />
+                  <div className="flex items-start justify-between mb-3">
+                    <button
+                      onClick={() => startScan(entry.domain)}
+                      disabled={loading}
+                      className="text-sm font-bold font-mono text-[#e6edf3] tracking-tight hover:text-[#58a6ff] transition-colors text-left disabled:cursor-not-allowed"
+                    >
+                      {entry.domain}
+                    </button>
+                    <button
+                      onClick={() => startScan(entry.domain)}
+                      disabled={loading}
+                      className="ml-2 shrink-0"
+                    >
+                      <ChevronRight className="h-4 w-4 text-[#484f58] transition-all group-hover:text-white group-hover:translate-x-1" />
+                    </button>
                   </div>
-                  
-                  <div className="flex items-center justify-between mt-auto">
-                    <p className="text-[10px] uppercase font-bold tracking-widest text-[#484f58] group-hover:text-[#8b949e] transition-colors">
+
+                  <div className="flex items-center justify-between">
+                    <p className="text-[10px] uppercase font-bold tracking-widest text-[#484f58]">
                       {new Date(entry.createdAt || entry.completedAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}
                     </p>
                     {entry.results?.riskCounts?.High > 0 || (entry.riskCounts?.High > 0) ? (
@@ -228,7 +291,27 @@ export default function Home() {
                       <RiskBadge score="Low" />
                     )}
                   </div>
-                </button>
+
+                  {user && (
+                    <div className="mt-3 pt-3 border-t border-[#21262d]">
+                      <button
+                        onClick={() => scheduleRescan(entry.domain)}
+                        className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest transition-colors ${
+                          scheduledDomains.has(entry.domain)
+                            ? 'text-[#3fb950] cursor-default'
+                            : 'text-[#484f58] hover:text-[#58a6ff]'
+                        }`}
+                        disabled={scheduledDomains.has(entry.domain)}
+                      >
+                        {scheduledDomains.has(entry.domain) ? (
+                          <><CheckCircle2 className="w-3 h-3" />Weekly scan set</>
+                        ) : (
+                          <><CalendarClock className="w-3 h-3" />Schedule weekly rescan</>
+                        )}
+                      </button>
+                    </div>
+                  )}
+                </div>
               ))}
             </div>
           </div>
